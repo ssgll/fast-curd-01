@@ -58,7 +58,6 @@ class UserInDB(Model):
 
 # 更新模型
 class UserUpdate(UserBase):
-    id: UUID
     password: Optional[str] = None
     email: Optional[EmailStr] = None  # type: ignore
     name: Optional[str] = None  # type: ignore

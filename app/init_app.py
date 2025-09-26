@@ -19,6 +19,15 @@ from contextlib import asynccontextmanager
 
 from .routers import api_router
 
+# from guard.middleware import SecurityMiddleware
+# from guard.models import SecurityConfig
+
+# guard_config = SecurityConfig(
+#     blocked_countries=["RU", "KP"],  # 封锁来自俄罗斯、朝鲜的IP
+#     rate_limit=100,  # 每分钟最多100个请求
+#     blocked_user_agents=["curl", "wget"],  # 屏蔽 curl 和 wget的访问
+# )
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -27,6 +36,8 @@ async def lifespan(app: FastAPI):
         await Tortoise.generate_schemas()
 
         app.include_router(api_router)
+
+        # app.add_middleware(SecurityMiddleware, config=guard_config)
 
         yield
     except Exception as e:

@@ -14,39 +14,55 @@ from ..model import UserOut, UserInDB, UserCreate, UserUpdate
 from typing import List
 from ..util import encrypt
 from tortoise.exceptions import DoesNotExist
+from uuid import UUID
+
+from ..util import Response
 
 router = APIRouter()
 
 
 # 获取用户列表
-@router.get("/", response_model=List[UserOut])
+@router.get("/", response_model=Response[List[UserOut]])
 async def get_users():
     try:
         users = await UserInDB.all()
-        return users
+        return Response(code=status.HTTP_200_OK, data=users, message="Users found")
     except HTTPException:
         #! 重新抛出已经抛出的 HTTPException，确保它不会被下面的 Exception 捕获
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取用户列表失败:{str(e)}")
+        return Response(
+            code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message=f"System error:{e}",
+        )
 
 
 # 获取单个用户
-@router.get("/{user_id}", response_model=UserOut)
+@router.get("/{user_id}", response_model=Response[UserOut])
 async def get_user(user_id: str):
     try:
         userInDB = await UserInDB.filter(is_active=True).get_or_none(id=user_id)
         if not userInDB:
-            raise HTTPException(status_code=404, detail="用户不存在或已被禁用")
-        return UserOut.model_validate(userInDB)
+            return Response(
+                code=status.HTTP_404_NOT_FOUND,
+                message="The user does not exist or has been disabled",
+            )
+        return Response(
+            code=status.HTTP_200_OK,
+            data=UserOut.model_validate(userInDB),
+            message="User found",
+        )
     except HTTPException:
         #! 重新抛出已经抛出的 HTTPException，确保它不会被下面的 Exception 捕获
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"获取用户失败:{str(e)}")
+        return Response(
+            code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message=f"System error: {e}",
+        )
 
 
-@router.post("/", response_model=UserOut)
+@router.post("/", response_model=Response[UserOut])
 async def create_user(user_create: UserCreate):
     try:
         hashed_password = encrypt.get_password_hash(user_create.password)
@@ -61,18 +77,23 @@ async def create_user(user_create: UserCreate):
         #! 重新抛出已经抛出的 HTTPException，确保它不会被下面的 Exception 捕获
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="用户创建失败"
+        return Response(
+            code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message="Create user failure",
         )
-    return UserOut.model_validate(user)
+    return Response(
+        code=status.HTTP_200_OK,
+        data=UserOut.model_validate(user),
+        message="User creation successful",
+    )
 
 
-@router.put("/", response_model=UserOut)
-async def update_user(user_update: UserUpdate):
+@router.put("/{user_id}", response_model=Response[UserOut])
+async def update_user(user_id: UUID, user_update: UserUpdate):
     try:
-        user = await UserInDB.get_or_none(id=user_update.id)
+        user = await UserInDB.get_or_none(id=user_id)
         if not user:
-            raise HTTPException(status_code=404, detail="用户不存在")
+            raise HTTPException(status_code=404, detail="The user does not exist")
         if user_update.name:
             user.name = user_update.name
         if user_update.password:
@@ -84,25 +105,35 @@ async def update_user(user_update: UserUpdate):
 
         await user.save()
 
-        return UserOut.model_validate(user)
+        return Response(
+            code=status.HTTP_200_OK,
+            data=user,
+            message="Modification complete",
+        )
 
-    except HTTPException:
+    except HTTPException as e:
         #! 重新抛出已经抛出的 HTTPException，确保它不会被下面的 Exception 捕获
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        return Response(
+            code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message=f"System error:{e}",
+        )
 
 
-@router.delete("/{user_id}", response_model=UserOut)
+@router.delete("/{user_id}", response_model=Response[UserOut])
 async def delete_user(user_id: str):
     try:
         user = await UserInDB.get_or_none(id=user_id)
         if not user:
-            raise HTTPException(status_code=404, detail="用户不存在或被禁用")
+            raise HTTPException(
+                status_code=404, detail="The user does not exist or has been deleted"
+            )
 
         if not user.is_active:
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="用户已被禁用或删除"
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The user does not exist or has been disabled",
             )
 
         # 在删除之前验证用户并记录用户的信息
@@ -112,13 +143,20 @@ async def delete_user(user_id: str):
         await user.save()
 
         # 返回验证后的用户信息
-        return user_out
+        return Response(
+            code=status.HTTP_200_OK,
+            data=UserOut.model_validate(user_out),
+            message="Deletion completed",
+        )
     except DoesNotExist:
-        raise HTTPException(status_code=404, detail="用户不存在")
+        return Response(
+            code=status.HTTP_404_NOT_FOUND,
+            message="User does not exist",
+        )
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"删除用户过程中发生服务器内部错误: {str(e)}",
+        return Response(
+            code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            message="System error",
         )
